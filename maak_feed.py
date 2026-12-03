@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""FLXBL Meta-catalogusfeed NL (Aizy). Haalt flxblyoga.com/nl/products.json op en schrijft feed.csv.
+ID = Shopify-variant-ID (gelijk aan de pixel-content_ids), link naar de /nl/-pagina."""
+import csv, html, json, re, time, urllib.error, urllib.request
+
+BRON = "https://flxblyoga.com/nl/products.json?limit=250"
+SOORT = {"yoga mat": ("Yoga Mat", "yoga mat", "Sporting Goods > Exercise & Fitness > Yoga & Pilates > Yoga & Pilates Mats"),
+         "reformer mat": ("Reformer Mat", "reformer mat", "Sporting Goods > Exercise & Fitness > Yoga & Pilates > Yoga & Pilates Mats"),
+         "yoga tas": ("Canvas Yogatas", "accessoire", "Sporting Goods > Exercise & Fitness > Yoga & Pilates > Yoga Mat Bags & Straps")}
+VELDEN = ["id", "item_group_id", "title", "description", "availability", "condition", "price", "sale_price", "link", "image_link",
+          "additional_image_link", "brand", "color", "google_product_category", "product_type",
+          "custom_label_0", "custom_label_1", "custom_label_2"]
+
+def tekst(h):
+    t = html.unescape(re.sub(r"<br\s*/?>|</p>|</li>|</h\d>", "\n", h or ""))
+    t = re.sub(r"<[^>]+>", " ", t)
+    regels = [re.sub(r"\s+", " ", r).strip() for r in t.split("\n")]
+    regels = [r for r in regels if r and not r.upper().startswith("LET OP")]
+    return " ".join(regels)[:4900]
+
+def main():
+    for poging in range(6):
+        try:
+            req = urllib.request.Request(BRON, headers={"User-Agent": "curl/8.4.0", "Accept": "application/json"})
+            data = json.load(urllib.request.urlopen(req, timeout=60)); break
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or poging == 5: raise
+            time.sleep(20 * (poging + 1))
+    rijen = []
+    for p in data["products"]:
+        soort = SOORT.get(p["product_type"].strip().lower())
+        if not soort:
+            continue
+        naam, label, gpc = soort
+        pre = "pre-order" in p["handle"] or re.search(r"pre[\s-]?order", p["title"], re.I) is not None
+        beelden = [i["src"] for i in p["images"]]
+        for v in p["variants"]:
+            kleur = " ".join(w.capitalize() for w in v["title"].split())
+            prijs, was = float(v["price"]), float(v["compare_at_price"] or 0)
+            rijen.append({
+                "id": v["id"], "item_group_id": p["id"],
+                "title": f"FLXBL {naam} {kleur}" + (" (pre-order)" if pre else ""),
+                "description": tekst(p["body_html"]),
+                "availability": "preorder" if pre else ("in stock" if v["available"] else "out of stock"),
+                "condition": "new",
+                "price": f"{(was if was > prijs else prijs):.2f} EUR",
+                "sale_price": f"{prijs:.2f} EUR" if was > prijs else "",
+                "link": f"https://flxblyoga.com/nl/products/{p['handle']}?variant={v['id']}",
+                "image_link": beelden[0] if beelden else "",
+                "additional_image_link": ",".join(beelden[1:10]),
+                "brand": "FLXBL", "color": kleur, "google_product_category": gpc,
+                "product_type": naam, "custom_label_0": label,
+                "custom_label_1": "pre-order" if pre else "op voorraad",
+                "custom_label_2": "sale" if was > prijs else "geen sale",
+            })
+    with open("feed.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=VELDEN); w.writeheader(); w.writerows(rijen)
+    print(len(rijen), "producten")
+
+if __name__ == "__main__":
+    main()
