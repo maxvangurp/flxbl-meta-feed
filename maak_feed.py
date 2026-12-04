@@ -9,7 +9,7 @@ SOORT = {"yoga mat": ("Yoga Mat", "yoga mat", "Sporting Goods > Exercise & Fitne
          "yoga tas": ("Canvas Yogatas", "accessoire", "Sporting Goods > Exercise & Fitness > Yoga & Pilates > Yoga Mat Bags & Straps")}
 VELDEN = ["id", "item_group_id", "title", "description", "availability", "condition", "price", "sale_price", "link", "image_link",
           "additional_image_link", "brand", "color", "google_product_category", "product_type",
-          "custom_label_0", "custom_label_1", "custom_label_2"]
+          "custom_label_0", "custom_label_1", "custom_label_2", "custom_label_3"]
 
 def tekst(h):
     t = html.unescape(re.sub(r"<br\s*/?>|</p>|</li>|</h\d>", "\n", h or ""))
@@ -17,6 +17,8 @@ def tekst(h):
     regels = [re.sub(r"\s+", " ", r).strip() for r in t.split("\n")]
     regels = [r for r in regels if r and not r.upper().startswith("LET OP")]
     return " ".join(regels)[:4900]
+
+PACKSHOT = re.compile(r"^flxbl-\d+-(lightweight-)?yoga-mat-(flat|fold|folded|foldable|toplayer)-", re.I)
 
 def main():
     for poging in range(6):
@@ -34,6 +36,10 @@ def main():
         naam, label, gpc = soort
         pre = "pre-order" in p["handle"] or re.search(r"pre[\s-]?order", p["title"], re.I) is not None
         beelden = [i["src"] for i in p["images"]]
+        # Alleen echte packshots (mat op wit: plat, gevouwen, toplaag); sfeerbeelden en AI-renders niet in de catalogus
+        packshots = [b for b in beelden if PACKSHOT.search(b.split("/")[-1])]
+        if packshots:
+            beelden = packshots
         for v in p["variants"]:
             kleur = " ".join(w.capitalize() for w in v["title"].split())
             prijs, was = float(v["price"]), float(v["compare_at_price"] or 0)
@@ -52,6 +58,7 @@ def main():
                 "product_type": naam, "custom_label_0": label,
                 "custom_label_1": "pre-order" if pre else "op voorraad",
                 "custom_label_2": "sale" if was > prijs else "geen sale",
+                "custom_label_3": "packshot" if packshots else "sfeerbeeld",
             })
     with open("feed.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=VELDEN); w.writeheader(); w.writerows(rijen)
