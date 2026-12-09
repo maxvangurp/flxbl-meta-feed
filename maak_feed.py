@@ -18,6 +18,7 @@ def tekst(h):
     regels = [r for r in regels if r and not r.upper().startswith("LET OP")]
     return " ".join(regels)[:4900]
 
+FOTO = re.compile(r"^IMG_\d+", re.I)
 PACKSHOT = re.compile(r"^flxbl-\d+-(lightweight-)?yoga-mat-(flat|fold|folded|foldable|toplayer)-", re.I)
 
 def main():
@@ -34,12 +35,17 @@ def main():
         if not soort:
             continue
         naam, label, gpc = soort
-        pre = "pre-order" in p["handle"] or re.search(r"pre[\s-]?order", p["title"], re.I) is not None
+        # Handle mag "pre-order" houden (oude URL); alleen titel en tekst tellen (9 dec 2026: leverbaar, handle ongewijzigd)
+        pre = re.search(r"pre[\s-]?order", p["title"] + " " + (p["body_html"] or ""), re.I) is not None
         beelden = [i["src"] for i in p["images"]]
         # Alleen echte packshots (mat op wit: plat, gevouwen, toplaag); sfeerbeelden en AI-renders niet in de catalogus
         packshots = [b for b in beelden if PACKSHOT.search(b.split("/")[-1])]
+        # Echte foto's van Kim (iPhone, IMG_1234) gaan voor AI-renders als er geen packshot is
+        fotos = [b for b in beelden if FOTO.search(b.split("/")[-1])]
         if packshots:
             beelden = packshots
+        elif fotos:
+            beelden = [b.split("?")[0].rsplit(".", 1)[0] + ".heic?width=1080&format=jpg" if b.split("?")[0].lower().endswith(".heic") else b for b in fotos]
         for v in p["variants"]:
             kleur = " ".join(w.capitalize() for w in v["title"].split())
             prijs, was = float(v["price"]), float(v["compare_at_price"] or 0)
@@ -58,7 +64,7 @@ def main():
                 "product_type": naam, "custom_label_0": label,
                 "custom_label_1": "pre-order" if pre else "op voorraad",
                 "custom_label_2": "sale" if was > prijs else "geen sale",
-                "custom_label_3": "packshot" if packshots else "sfeerbeeld",
+                "custom_label_3": "packshot" if packshots else ("foto" if fotos else "sfeerbeeld"),
             })
     with open("feed.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=VELDEN); w.writeheader(); w.writerows(rijen)
