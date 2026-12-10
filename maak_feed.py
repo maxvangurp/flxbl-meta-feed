@@ -19,6 +19,12 @@ def tekst(h):
     return " ".join(regels)[:4900]
 
 FOTO = re.compile(r"^IMG_\d+", re.I)
+# Eigen packshots van Kim (WeTransfer 9 dec 2026), vierkant 1200 px op wit, gehost via GitHub Pages
+EIGEN_URL = "https://maxvangurp.github.io/flxbl-meta-feed/beelden/"
+EIGEN = {("yoga mat", "burgundy"): ["yoga-burgundy-1", "yoga-burgundy-2"], ("yoga mat", "chocolate"): ["yoga-chocolate-1", "yoga-chocolate-2"],
+         ("yoga mat", "soft pink"): ["yoga-soft-pink-1", "yoga-soft-pink-2"], ("yoga mat", "stone gray"): ["yoga-stone-gray-1", "yoga-stone-gray-2"],
+         ("reformer mat", "burgundy"): ["reformer-burgundy-1"], ("reformer mat", "soft pink"): ["reformer-soft-pink-1"],
+         ("reformer mat", "stone gray"): ["reformer-stone-gray-1"], ("accessoire", "sand"): ["tas-sand-1", "tas-sand-2"]}
 PACKSHOT = re.compile(r"^flxbl-\d+-(lightweight-)?yoga-mat-(flat|fold|folded|foldable|toplayer)-", re.I)
 
 def main():
@@ -48,6 +54,10 @@ def main():
             beelden = [b.split("?")[0].rsplit(".", 1)[0] + ".heic?width=1080&format=jpg" if b.split("?")[0].lower().endswith(".heic") else b for b in fotos]
         for v in p["variants"]:
             kleur = " ".join(w.capitalize() for w in v["title"].split())
+            eigen = EIGEN.get((label, kleur.lower()))
+            vb = [EIGEN_URL + n + ".jpg" for n in eigen] + [b for b in beelden if not PACKSHOT.search(b.split("/")[-1].split("?")[0])] if eigen else beelden
+            if eigen and not packshots and not fotos:
+                vb = [EIGEN_URL + n + ".jpg" for n in eigen]  # geen AI-renders achter de eigen packshots
             prijs, was = float(v["price"]), float(v["compare_at_price"] or 0)
             rijen.append({
                 "id": v["id"], "item_group_id": p["id"],
@@ -58,13 +68,13 @@ def main():
                 "price": f"{(was if was > prijs else prijs):.2f} EUR",
                 "sale_price": f"{prijs:.2f} EUR" if was > prijs else "",
                 "link": f"https://flxblyoga.com/nl/products/{p['handle']}?variant={v['id']}",
-                "image_link": beelden[0] if beelden else "",
-                "additional_image_link": ",".join(beelden[1:10]),
+                "image_link": vb[0] if vb else "",
+                "additional_image_link": ",".join(vb[1:10]),
                 "brand": "FLXBL", "color": kleur, "google_product_category": gpc,
                 "product_type": naam, "custom_label_0": label,
                 "custom_label_1": "pre-order" if pre else "op voorraad",
                 "custom_label_2": "sale" if was > prijs else "geen sale",
-                "custom_label_3": "packshot" if packshots else ("foto" if fotos else "sfeerbeeld"),
+                "custom_label_3": "packshot" if (packshots or eigen) else ("foto" if fotos else "sfeerbeeld"),
             })
     with open("feed.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=VELDEN); w.writeheader(); w.writerows(rijen)
